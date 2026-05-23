@@ -1,0 +1,23 @@
+FROM debian:bookworm-slim AS engine
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends ca-certificates curl jq && \
+    rm -rf /var/lib/apt/lists/*
+
+# install iii engine binary
+RUN curl -fsSL https://install.iii.dev/iii/main/install.sh | BIN_DIR=/usr/local/bin sh
+
+RUN groupadd -r iii && useradd -r -g iii -m -d /home/iii iii
+RUN mkdir -p /app/data && chown -R iii:iii /app
+
+WORKDIR /app
+COPY config/config.yaml /app/config.yaml
+
+USER iii
+
+EXPOSE 49134 3111
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
+    CMD curl http://localhost:3111/ || exit 1
+
+CMD ["iii", "--config", "/app/config.yaml"]

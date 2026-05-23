@@ -1,0 +1,39 @@
+# build stage: install deps
+FROM node:20-slim AS builder
+
+WORKDIR /build
+
+COPY quickstart/workers/caller-worker/package.json \
+     quickstart/workers/caller-worker/package-lock.json* \
+     ./
+
+RUN npm ci --ignore-scripts && npm cache clean --force
+
+COPY quickstart/workers/caller-worker/tsconfig.json .
+COPY quickstart/workers/caller-worker/src/ ./src/
+
+# runtime stage
+FROM node:20-slim
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends curl && \
+    rm -rf /var/lib/apt/lists/*
+
+RUN groupadd -r caller && useradd -r -g caller -m -d /home/caller caller
+
+WORKDIR /app
+
+COPY --from=builder /build/node_modules ./node_modules
+COPY --from=builder /build/package.json .
+COPY --from=builder /build/tsconfig.json .
+COPY --from=builder /build/src ./src
+
+USER caller
+
+ENV NODE_ENV=production
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=3 \
+    CMD pgrep -f "worker.ts" || exit 1
+
+# tsx runs TypeScript directly without compile step
+CMD ["npx", "tsx", "src/worker.ts"]

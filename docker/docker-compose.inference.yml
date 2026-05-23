@@ -1,0 +1,41 @@
+# Inference worker stack (VM2): connects to engine on API gateway VM
+services:
+  inference-worker:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.inference
+    container_name: inference-worker
+    restart: unless-stopped
+    environment:
+      - III_URL=${III_URL:-ws://10.0.1.2:49134}
+    volumes:
+      - model-cache:/home/inference/.cache/huggingface
+    deploy:
+      resources:
+        limits:
+          memory: 6G
+        reservations:
+          memory: 4G
+    healthcheck:
+      test: ["CMD", "pgrep", "-f", "inference_worker.py"]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 3
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+    networks:
+      - iii-network
+
+volumes:
+  model-cache:
+    driver: local
+
+networks:
+  iii-network:
+    external: true
+    name: docker_iii-network

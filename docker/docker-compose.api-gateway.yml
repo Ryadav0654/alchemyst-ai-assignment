@@ -1,0 +1,78 @@
+# API Gateway stack (VM1): engine + caller-worker + nginx
+services:
+  iii-engine:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.engine
+    container_name: iii-engine
+    restart: unless-stopped
+    ports:
+      - "49134:49134"  # websocket for remote workers
+      - "3111:3111"    # iii-http, proxied by nginx
+    volumes:
+      - engine-data:/app/data
+    networks:
+      - iii-network
+    healthcheck:
+      test: ["CMD", "curl", "http://localhost:3111/"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  caller-worker:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.caller
+    container_name: caller-worker
+    restart: unless-stopped
+    environment:
+      - III_URL=ws://iii-engine:49134
+    depends_on:
+      iii-engine:
+        condition: service_healthy
+    networks:
+      - iii-network
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: nginx-proxy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ../config/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      iii-engine:
+        condition: service_healthy
+    networks:
+      - iii-network
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:80/health"]
+      interval: 15s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  engine-data:
+    driver: local
+
+networks:
+  iii-network:
+    driver: bridge
